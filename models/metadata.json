@@ -1,0 +1,116 @@
+{
+  "model_name": "XGBoost",
+  "threshold": 0.5291,
+  "selection_metric": "out-of-fold PR-AUC (average precision)",
+  "features": [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges",
+    "NumServices"
+  ],
+  "numeric_features": [
+    "SeniorCitizen",
+    "tenure",
+    "MonthlyCharges",
+    "TotalCharges",
+    "NumServices"
+  ],
+  "categorical_features": [
+    "gender",
+    "Partner",
+    "Dependents",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod"
+  ],
+  "target": "Churn",
+  "test_metrics": {
+    "accuracy": 0.7587,
+    "precision": 0.5318,
+    "recall": 0.7594,
+    "f1": 0.6256,
+    "roc_auc": 0.8413,
+    "pr_auc": 0.6607,
+    "threshold": 0.5291,
+    "tn": 785,
+    "fp": 250,
+    "fn": 90,
+    "tp": 284
+  },
+  "cv_metrics": {
+    "accuracy": 0.7693,
+    "precision": 0.5474,
+    "recall": 0.7538,
+    "f1": 0.6342,
+    "roc_auc": 0.8438,
+    "pr_auc": 0.6605,
+    "threshold": 0.5291,
+    "tn": 3207,
+    "fp": 932,
+    "fn": 368,
+    "tp": 1127,
+    "pr_auc_unthresholded": 0.6605
+  },
+  "baseline_test_metrics": {
+    "accuracy": 0.7346,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "roc_auc": 0.5,
+    "pr_auc": 0.2654,
+    "threshold": 0.5,
+    "tn": 1035,
+    "fp": 0,
+    "fn": 374,
+    "tp": 0
+  },
+  "dataset": {
+    "rows": 7043,
+    "churn_rate": 0.2654,
+    "train_rows": 5634,
+    "test_rows": 1409
+  },
+  "training": {
+    "random_state": 42,
+    "test_size": 0.2,
+    "cv_folds": 5,
+    "trained_at": "2026-12-13T17:40:38+00:00",
+    "class_balance": {
+      "negative": 4139,
+      "positive": 1495
+    },
+    "scale_pos_weight": 2.7686
+  },
+  "versions": {
+    "python": "3.11.9",
+    "scikit-learn": "1.8.0",
+    "xgboost": "3.2.0",
+    "pandas": "3.0.2",
+    "numpy": "2.4.4"
+  }
+}

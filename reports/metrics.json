@@ -1,0 +1,52 @@
+{
+  "model_name": "XGBoost",
+  "threshold": 0.5291,
+  "selection_metric": "out-of-fold PR-AUC (average precision)",
+  "test": {
+    "accuracy": 0.7587,
+    "precision": 0.5318,
+    "recall": 0.7594,
+    "f1": 0.6256,
+    "roc_auc": 0.8413,
+    "pr_auc": 0.6607,
+    "threshold": 0.5291,
+    "tn": 785,
+    "fp": 250,
+    "fn": 90,
+    "tp": 284
+  },
+  "cv": {
+    "accuracy": 0.7693,
+    "precision": 0.5474,
+    "recall": 0.7538,
+    "f1": 0.6342,
+    "roc_auc": 0.8438,
+    "pr_auc": 0.6605,
+    "threshold": 0.5291,
+    "tn": 3207,
+    "fp": 932,
+    "fn": 368,
+    "tp": 1127,
+    "pr_auc_unthresholded": 0.6605
+  },
+  "baseline_test": {
+    "accuracy": 0.7346,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "roc_auc": 0.5,
+    "pr_auc": 0.2654,
+    "threshold": 0.5,
+    "tn": 1035,
+    "fp": 0,
+    "fn": 374,
+    "tp": 0
+  },
+  "dataset": {
+    "rows": 7043,
+    "churn_rate": 0.2654,
+    "train_rows": 5634,
+    "test_rows": 1409
+  },
+  "trained_at": "2026-12-13T17:40:38+00:00"
+}
