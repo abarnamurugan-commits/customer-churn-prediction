@@ -1,33 +1,35 @@
 {
   "model_name": "XGBoost",
-  "threshold": 0.5291,
+  "threshold": 0.5573,
   "selection_metric": "out-of-fold PR-AUC (average precision)",
   "test": {
-    "accuracy": 0.7587,
-    "precision": 0.5318,
-    "recall": 0.7594,
-    "f1": 0.6256,
-    "roc_auc": 0.8413,
-    "pr_auc": 0.6607,
-    "threshold": 0.5291,
-    "tn": 785,
-    "fp": 250,
-    "fn": 90,
-    "tp": 284
+    "accuracy": 0.7608,
+    "precision": 0.5354,
+    "recall": 0.7487,
+    "f1": 0.6243,
+    "roc_auc": 0.8438,
+    "pr_auc": 0.6616,
+    "brier": 0.1633,
+    "threshold": 0.5573,
+    "tn": 792,
+    "fp": 243,
+    "fn": 94,
+    "tp": 280
   },
   "cv": {
-    "accuracy": 0.7693,
-    "precision": 0.5474,
-    "recall": 0.7538,
-    "f1": 0.6342,
-    "roc_auc": 0.8438,
-    "pr_auc": 0.6605,
-    "threshold": 0.5291,
-    "tn": 3207,
-    "fp": 932,
-    "fn": 368,
-    "tp": 1127,
-    "pr_auc_unthresholded": 0.6605
+    "accuracy": 0.7741,
+    "precision": 0.5548,
+    "recall": 0.7518,
+    "f1": 0.6385,
+    "roc_auc": 0.8471,
+    "pr_auc": 0.6654,
+    "brier": 0.1611,
+    "threshold": 0.5573,
+    "tn": 3237,
+    "fp": 902,
+    "fn": 371,
+    "tp": 1124,
+    "pr_auc_unthresholded": 0.6654
   },
   "baseline_test": {
     "accuracy": 0.7346,
@@ -36,11 +38,24 @@
     "f1": 0.0,
     "roc_auc": 0.5,
     "pr_auc": 0.2654,
+    "brier": 0.195,
     "threshold": 0.5,
     "tn": 1035,
     "fp": 0,
     "fn": 374,
     "tp": 0
+  },
+  "cost_analysis": {
+    "assumptions": {
+      "cost_false_negative": 500.0,
+      "cost_false_positive": 50.0
+    },
+    "optimal_threshold": 0.17,
+    "minimum_cost": 35900.0,
+    "cost_at_f1_threshold": 59100.0,
+    "no_model_cost": 187000.0,
+    "flag_everyone_cost": 51750.0,
+    "savings_vs_no_model": 151100.0
   },
   "dataset": {
     "rows": 7043,
@@ -48,5 +63,5 @@
     "train_rows": 5634,
     "test_rows": 1409
   },
-  "trained_at": "2026-12-13T17:40:38+00:00"
+  "trained_at": "2026-12-13T18:01:37+00:00"
 }

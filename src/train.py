@@ -7,10 +7,13 @@ Run from the repository root:
 Outputs
 -------
 models/best_model.joblib      fitted scikit-learn pipeline (preprocessing + model)
-models/metadata.json          threshold, feature lists, metrics, library versions
+models/metadata.json          threshold, feature lists, metrics, cost, versions
 reports/model_comparison.csv  CV and held-out metrics for every candidate
 reports/metrics.json          summary used by the Streamlit app
-reports/figures/*.png         ROC, PR, confusion matrix and comparison plots
+reports/tuning_results.csv    randomized-search results for tuned candidates
+reports/test_predictions.csv  held-out probabilities for every model
+reports/cost_analysis.csv     expected cost at each decision threshold
+reports/figures/*.png         ROC, PR, calibration, cost, importance and comparison plots
 """
 
 from __future__ import annotations
@@ -42,17 +45,23 @@ from xgboost import XGBClassifier
 from src import config
 from src.data import load_dataset, model_features
 from src.evaluate import (
+    aggregate_feature_importance,
     best_f1_threshold,
+    cost_analysis,
     default_figures_dir,
     metrics_at_threshold,
     pr_points,
     roc_points,
+    save_calibration_curve,
     save_comparison_chart,
     save_comparison_table,
     save_confusion_matrix,
+    save_cost_curve,
     save_curve_plot,
+    save_feature_importance,
 )
 from src.features import build_pipeline, split_feature_types
+from src.tuning import tune_estimators
 
 
 def build_models(scale_pos_weight: float) -> dict:
@@ -148,6 +157,17 @@ def main() -> None:
         n_splits=config.N_SPLITS, shuffle=True, random_state=config.RANDOM_STATE
     )
 
+    print("\nTuning the strongest candidates (3-fold inner CV, PR-AUC)...")
+    models, tuning_results = tune_estimators(
+        models, X_train, y_train, numeric_features, categorical_features
+    )
+    tuning_table = tuning_results.copy()
+    tuning_table["best_params"] = tuning_table["best_params"].apply(
+        lambda params: json.dumps(params, sort_keys=True)
+    )
+    tuning_table.to_csv(config.TUNING_PATH, index=False)
+    print(f"Saved tuning results to {config.TUNING_PATH}")
+
     print("\nCross-validating candidates (out-of-fold probabilities)...")
     oof_probabilities: dict[str, np.ndarray] = {}
     thresholds: dict[str, float] = {}
@@ -212,6 +232,12 @@ def main() -> None:
             f"ROC-AUC={test_metrics['roc_auc']:.4f}"
         )
 
+    predictions = pd.DataFrame({"y_true": y_test.to_numpy()})
+    for name, probability in test_probabilities.items():
+        predictions[name] = np.round(probability, 6)
+    predictions.to_csv(config.TEST_PREDICTIONS_PATH, index=False)
+    print(f"Saved test predictions to {config.TEST_PREDICTIONS_PATH}")
+
     results = pd.DataFrame(rows).sort_values(
         "test_pr_auc", ascending=False
     ).reset_index(drop=True)
@@ -222,6 +248,56 @@ def main() -> None:
     best_test_prob = test_probabilities[best_name]
     best_test_metrics = metrics_at_threshold(y_test, best_test_prob, best_threshold)
     best_test_pred = (best_test_prob >= best_threshold).astype(int)
+
+    # --- Cost analysis (test set) ----------------------------------------
+    cost_curve = cost_analysis(
+        y_test,
+        best_test_prob,
+        config.COST_FALSE_NEGATIVE,
+        config.COST_FALSE_POSITIVE,
+    )
+    cost_curve.to_csv(config.REPORTS_DIR / "cost_analysis.csv", index=False)
+    cost_best = cost_curve.loc[cost_curve["cost"].idxmin()]
+    cost_at_f1 = cost_curve.iloc[
+        (cost_curve["threshold"] - best_threshold).abs().argmin()
+    ]
+    no_model_cost = config.COST_FALSE_NEGATIVE * int(y_test.sum())
+    full_recall_cost = config.COST_FALSE_POSITIVE * int((y_test == 0).sum())
+    cost_summary = {
+        "assumptions": {
+            "cost_false_negative": config.COST_FALSE_NEGATIVE,
+            "cost_false_positive": config.COST_FALSE_POSITIVE,
+        },
+        "optimal_threshold": float(cost_best["threshold"]),
+        "minimum_cost": float(cost_best["cost"]),
+        "cost_at_f1_threshold": float(cost_at_f1["cost"]),
+        "no_model_cost": float(no_model_cost),
+        "flag_everyone_cost": float(full_recall_cost),
+        "savings_vs_no_model": float(no_model_cost - cost_best["cost"]),
+    }
+    save_cost_curve(
+        cost_curve,
+        figures / "cost_threshold_curve.png",
+        f1_threshold=best_threshold,
+    )
+    save_calibration_curve(
+        y_test,
+        best_test_prob,
+        figures / "calibration_curve.png",
+    )
+
+    # --- Global feature importance ---------------------------------------
+    classifier = best_model.named_steps["classifier"]
+    preprocessor = best_model.named_steps["preprocessor"]
+    feature_importance = None
+    if hasattr(classifier, "feature_importances_"):
+        encoded_names = preprocessor.get_feature_names_out()
+        feature_importance = aggregate_feature_importance(
+            encoded_names, classifier.feature_importances_, features
+        )
+        save_feature_importance(
+            feature_importance, figures / "feature_importance.png"
+        )
 
     # --- Baseline ---------------------------------------------------------
     baseline = DummyClassifier(strategy="prior", random_state=config.RANDOM_STATE)
@@ -247,6 +323,19 @@ def main() -> None:
         "test_metrics": best_test_metrics,
         "cv_metrics": cv_rows[best_name],
         "baseline_test_metrics": baseline_metrics,
+        "cost_analysis": cost_summary,
+        "feature_importance": (
+            feature_importance.head(10).round(4).to_dict()
+            if feature_importance is not None
+            else {}
+        ),
+        "tuning": {
+            "tuned_models": tuning_results["model"].tolist(),
+            "results": tuning_results.drop(columns=["best_params"]).to_dict(
+                orient="records"
+            ),
+            "best_params": tuning_results.set_index("model")["best_params"].to_dict(),
+        },
         "dataset": {
             "rows": int(len(df)),
             "churn_rate": round(float(y.mean()), 4),
@@ -278,6 +367,7 @@ def main() -> None:
         "test": best_test_metrics,
         "cv": cv_rows[best_name],
         "baseline_test": baseline_metrics,
+        "cost_analysis": cost_summary,
         "dataset": metadata["dataset"],
         "trained_at": metadata["training"]["trained_at"],
     }
@@ -334,7 +424,12 @@ def main() -> None:
         f"precision={best_test_metrics['precision']:.4f} "
         f"@ threshold={best_threshold:.3f}"
     )
-    print("\nPhase 1 training complete.")
+    print(
+        f"  cost: optimal threshold={cost_summary['optimal_threshold']:.2f} "
+        f"cost=${cost_summary['minimum_cost']:,.0f} "
+        f"(no model ${cost_summary['no_model_cost']:,.0f})"
+    )
+    print("\nTraining complete.")
 
 
 if __name__ == "__main__":

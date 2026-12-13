@@ -13,6 +13,8 @@ MODEL_PATH = MODELS_DIR / "best_model.joblib"
 METADATA_PATH = MODELS_DIR / "metadata.json"
 COMPARISON_PATH = REPORTS_DIR / "model_comparison.csv"
 METRICS_PATH = REPORTS_DIR / "metrics.json"
+TEST_PREDICTIONS_PATH = REPORTS_DIR / "test_predictions.csv"
+TUNING_PATH = REPORTS_DIR / "tuning_results.csv"
 
 TARGET = "Churn"
 ID_COLUMN = "customerID"
@@ -20,6 +22,11 @@ ID_COLUMN = "customerID"
 RANDOM_STATE = 42
 TEST_SIZE = 0.2
 N_SPLITS = 5
+
+# Cost assumptions for the threshold / cost simulator (USD).
+# Missing a churner costs far more than a wasted retention offer.
+COST_FALSE_NEGATIVE = 500.0
+COST_FALSE_POSITIVE = 50.0
 
 # Selection is threshold-independent (PR-AUC / average precision).
 # The decision threshold is tuned separately for F1 on out-of-fold predictions.

@@ -112,3 +112,28 @@ def test_predict_customer_returns_valid_output() -> None:
     assert 0.0 <= result["probability"] <= 1.0
     assert result["risk_band"] in {"Low", "Medium", "High"}
     assert isinstance(result["will_churn"], bool)
+
+
+def test_cost_analysis_prefers_lower_threshold_when_misses_are_costly() -> None:
+    from src.evaluate import cost_analysis
+
+    y_true = pd.Series([0, 0, 1, 1, 1, 0, 1, 0])
+    y_prob = np.array([0.1, 0.2, 0.3, 0.4, 0.9, 0.35, 0.6, 0.05])
+    curve = cost_analysis(y_true, y_prob, cost_false_negative=500, cost_false_positive=50)
+    best = curve.loc[curve["cost"].idxmin()]
+    assert 0.05 <= best["threshold"] <= 0.95
+    assert curve["cost"].min() < curve.iloc[-1]["cost"]
+
+
+def test_explain_customer_ranks_drivers() -> None:
+    if not config.MODEL_PATH.exists():
+        pytest.skip("Run `python -m src.train` to generate model artifacts.")
+    from src.explain import explain_customer
+
+    drivers = explain_customer(PAYLOAD, top_n=5)
+    assert isinstance(drivers, list)
+    if drivers:
+        assert len(drivers) <= 5
+        contributions = [abs(item["contribution"]) for item in drivers]
+        assert contributions == sorted(contributions, reverse=True)
+        assert all(isinstance(item["feature"], str) for item in drivers)

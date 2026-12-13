@@ -12,10 +12,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from sklearn.calibration import calibration_curve
 from sklearn.metrics import (
     accuracy_score,
     auc,
     average_precision_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
     precision_recall_curve,
@@ -56,6 +58,7 @@ def metrics_at_threshold(
         "f1": round(float(f1_score(y_true, y_pred, zero_division=0)), 4),
         "roc_auc": round(float(roc_auc_score(y_true, y_prob)), 4),
         "pr_auc": round(float(average_precision_score(y_true, y_prob)), 4),
+        "brier": round(float(brier_score_loss(y_true, y_prob)), 4),
         "threshold": round(float(threshold), 4),
         "tn": int(tn),
         "fp": int(fp),
@@ -216,6 +219,132 @@ def save_comparison_table(results: pd.DataFrame, path: Path) -> None:
     ax.set_title("Model comparison — held-out test metrics", fontsize=13, fontweight="bold", pad=16)
     fig.tight_layout()
     fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def cost_analysis(
+    y_true: pd.Series,
+    y_prob: np.ndarray,
+    cost_false_negative: float,
+    cost_false_positive: float,
+) -> pd.DataFrame:
+    """Expected cost of each decision threshold given FN/FP costs."""
+    y_true = np.asarray(y_true, dtype=int)
+    y_prob = np.asarray(y_prob, dtype=float)
+    thresholds = np.round(np.arange(0.05, 0.951, 0.01), 2)
+
+    predictions = y_prob[None, :] >= thresholds[:, None]
+    false_positive = (predictions & (y_true == 0)[None, :]).sum(axis=1)
+    false_negative = (~predictions & (y_true == 1)[None, :]).sum(axis=1)
+    cost = (
+        false_negative * cost_false_negative
+        + false_positive * cost_false_positive
+    )
+
+    return pd.DataFrame(
+        {
+            "threshold": thresholds,
+            "false_positive": false_positive.astype(int),
+            "false_negative": false_negative.astype(int),
+            "cost": np.round(cost, 2),
+        }
+    )
+
+
+def save_cost_curve(
+    curve: pd.DataFrame,
+    path: Path,
+    f1_threshold: float | None = None,
+    title: str = "Expected retention cost by decision threshold",
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    best = curve.loc[curve["cost"].idxmin()]
+
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    ax.plot(curve["threshold"], curve["cost"], lw=2.2, color="#2c7bb6")
+    ax.scatter(
+        [best["threshold"]],
+        [best["cost"]],
+        color="#d7191c",
+        zorder=5,
+        label=f"Cost-optimal threshold = {best['threshold']:.2f}",
+    )
+    if f1_threshold is not None:
+        at_f1 = curve.iloc[
+            (curve["threshold"] - f1_threshold).abs().argmin()
+        ]
+        ax.scatter(
+            [at_f1["threshold"]],
+            [at_f1["cost"]],
+            color="#1a9641",
+            zorder=5,
+            label=f"F1-optimal threshold = {at_f1['threshold']:.2f}",
+        )
+    ax.set_xlabel("Decision threshold")
+    ax.set_ylabel("Expected cost (USD)")
+    ax.set_title(title)
+    ax.grid(alpha=0.25)
+    ax.legend(fontsize=9)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def save_calibration_curve(
+    y_true: pd.Series, y_prob: np.ndarray, path: Path, n_bins: int = 10
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    observed, predicted = calibration_curve(y_true, y_prob, n_bins=n_bins, strategy="quantile")
+    brier = brier_score_loss(y_true, y_prob)
+
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ax.plot([0, 1], [0, 1], "k--", lw=1, label="Perfect calibration")
+    ax.plot(predicted, observed, marker="o", lw=2, color="#2c7bb6", label="Model")
+    ax.set_xlabel("Mean predicted probability")
+    ax.set_ylabel("Observed churn rate")
+    ax.set_title(f"Calibration curve (Brier score = {brier:.3f})")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.grid(alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def aggregate_feature_importance(
+    encoded_names, importances, original_features: list[str]
+) -> pd.Series:
+    """Sum encoded importance back to the original feature names."""
+    totals = {feature: 0.0 for feature in original_features}
+    for name, value in zip(encoded_names, importances):
+        match = max(
+            (
+                feature
+                for feature in original_features
+                if name == feature or name.startswith(f"{feature}_")
+            ),
+            key=len,
+            default=None,
+        )
+        target = match or name
+        totals[target] = totals.get(target, 0.0) + abs(float(value))
+
+    series = pd.Series(totals).sort_values(ascending=False)
+    total = series.sum()
+    return series / total if total else series
+
+
+def save_feature_importance(importance: pd.Series, path: Path, top_n: int = 12) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    top = importance.head(top_n).sort_values()
+    fig, ax = plt.subplots(figsize=(8.5, 5))
+    ax.barh(top.index, top.values, color="#2c7bb6")
+    ax.set_xlabel("Relative importance (XGBoost gain)")
+    ax.set_title("Feature importance — best model")
+    ax.grid(axis="x", alpha=0.2)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
     plt.close(fig)
 
 

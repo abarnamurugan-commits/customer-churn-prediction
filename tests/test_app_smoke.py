@@ -6,16 +6,31 @@ from streamlit.testing.v1 import AppTest
 
 from src import config
 
-PAGES = ["🏠 Home", "🎯 Predict", "📊 EDA", "🤖 Models", "📈 Results", "💡 Insights"]
+PAGES = [
+    "app_pages/home.py",
+    "app_pages/predict.py",
+    "app_pages/eda.py",
+    "app_pages/models.py",
+    "app_pages/results.py",
+    "app_pages/insights.py",
+]
+
+
+def make_app() -> AppTest:
+    app = AppTest.from_file(str(config.PROJECT_ROOT / "app.py"), default_timeout=180)
+    app.run()
+    return app
+
+
+def test_entrypoint_renders() -> None:
+    app = make_app()
+    assert not app.exception, [exc.message for exc in app.exception]
 
 
 def test_all_pages_render() -> None:
-    app = AppTest.from_file(str(config.PROJECT_ROOT / "app.py"), default_timeout=120)
-    app.run()
-    assert not app.exception
-
-    for page in PAGES[1:]:
-        app.sidebar.radio[0].set_value(page).run()
+    app = make_app()
+    for page in PAGES:
+        app.switch_page(page).run()
         assert not app.exception, f"{page} raised: {[e.message for e in app.exception]}"
 
 
@@ -25,13 +40,12 @@ def test_prediction_form_scores_a_customer() -> None:
 
         pytest.skip("Run `python -m src.train` to generate model artifacts.")
 
-    app = AppTest.from_file(str(config.PROJECT_ROOT / "app.py"), default_timeout=120)
-    app.run()
-    app.sidebar.radio[0].set_value("🎯 Predict").run()
+    app = make_app()
+    app.switch_page("app_pages/predict.py").run()
     assert app.button, "prediction form button not found"
 
     app.button[0].click().run()
-    assert not app.exception
+    assert not app.exception, [exc.message for exc in app.exception]
     labels = [metric.label for metric in app.metric]
     assert "Churn probability" in labels
     assert "Risk band" in labels
