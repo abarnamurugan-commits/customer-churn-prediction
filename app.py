@@ -28,8 +28,14 @@ st.set_page_config(
 )
 
 pages = [
-    st.Page("app_pages/home.py", title="Home", icon="🏠", url_path="home", default=True),
-    st.Page("app_pages/predict.py", title="Predict", icon="🎯", url_path="predict"),
+    st.Page(
+        "app_pages/predict.py",
+        title="Predict",
+        icon="🎯",
+        url_path="predict",
+        default=True,
+    ),
+    st.Page("app_pages/home.py", title="Home", icon="🏠", url_path="home"),
     st.Page("app_pages/eda.py", title="EDA", icon="📊", url_path="eda"),
     st.Page("app_pages/models.py", title="Models", icon="🤖", url_path="models"),
     st.Page("app_pages/results.py", title="Results", icon="📈", url_path="results"),
