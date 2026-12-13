@@ -137,8 +137,9 @@ def sidebar_summary() -> None:
         test = (metrics or {}).get("test", {})
         if test:
             st.sidebar.caption(
-                f"F1 {fmt(test.get('f1'))} · Recall {fmt(test.get('recall'))} · "
-                f"PR-AUC {fmt(test.get('pr_auc'))}"
+                f"Recall@op {fmt(test.get('recall'))} · "
+                f"PR-AUC {fmt(test.get('pr_auc'))} · "
+                f"thr {fmt(test.get('threshold'), 2)}"
             )
     st.sidebar.markdown("---")
     st.sidebar.markdown("**Team**")

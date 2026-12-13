@@ -22,7 +22,7 @@ col1.metric("Customers", f"{len(df):,}")
 col2.metric("Churn rate", f"{df['Churn'].mean() * 100:.1f}%")
 col3.metric("Model features", len(model_features(df)))
 if best_model and test:
-    col4.metric(f"Best model · {best_model}", f"F1 {shared.fmt(test.get('f1'))}")
+    col4.metric(f"Best model · {best_model}", f"PR-AUC {shared.fmt(test.get('pr_auc'))}")
 else:
     col4.metric("Best model", best_model or "not trained")
 
@@ -59,7 +59,8 @@ with left:
         """
         - **Source:** IBM Telco Customer Churn (Kaggle mirror)
         - **Rows:** 7,043 customers
-        - **Columns:** 21 (20 model features + target)
+        - **Columns:** 21 raw (19 predictors + customer ID + target)
+        - **Model features:** 20 after adding engineered `NumServices`
         - **Target:** `Churn` (Yes / No → 1 / 0)
         """
     )
@@ -85,8 +86,9 @@ if test:
     row[2].metric("Recall", shared.fmt(test.get("recall")))
     row[3].metric("Precision", shared.fmt(test.get("precision")))
     st.caption(
-        f"Selected on out-of-fold PR-AUC · decision threshold "
-        f"{shared.fmt(test.get('threshold'))} · held-out test set."
+        f"Selected on out-of-fold PR-AUC · calibrated probabilities · deployed "
+        f"cost-optimal threshold {shared.fmt(test.get('threshold'))} gives high "
+        "recall for a retention campaign · held-out test set."
     )
 
 st.markdown("---")

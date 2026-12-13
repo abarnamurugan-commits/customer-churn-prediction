@@ -48,4 +48,4 @@ def test_prediction_form_scores_a_customer() -> None:
     assert not app.exception, [exc.message for exc in app.exception]
     labels = [metric.label for metric in app.metric]
     assert "Churn probability" in labels
-    assert "Risk band" in labels
+    assert "Risk tier" in labels

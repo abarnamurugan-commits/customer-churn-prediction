@@ -21,9 +21,22 @@ st.write(
 
 if best:
     st.success(
-        f"Selected model: **{best}** — chosen by out-of-fold PR-AUC, with the "
-        "decision threshold tuned for F1."
+        f"Selected model: **{best}** — chosen by out-of-fold PR-AUC. Its "
+        "probabilities are calibrated on out-of-fold predictions and deployed at "
+        "a cost-optimal threshold. PR-AUC confidence intervals show that the top "
+        "few models are close, so treat the ranking as a shortlist rather than a "
+        "decisive win."
     )
+    comparison = metrics.get("runner_up_comparison")
+    if comparison:
+        st.caption(
+            f"Paired bootstrap vs **{comparison['compared_with']}** on the test "
+            f"set: PR-AUC difference "
+            f"{comparison['observed_difference']:+.3f} "
+            f"(95% CI {comparison['low']:+.3f} to {comparison['high']:+.3f}, "
+            f"two-sided p={comparison['p_value_two_sided']:.2f}). This is a "
+            "descriptive check, not the selection criterion."
+        )
 
 models_info = {
     "Logistic Regression": {
@@ -86,7 +99,14 @@ for name, info in models_info.items():
         if row:
             cols = st.columns(4)
             cols[0].metric("ROC-AUC", shared.fmt(row.get("test_roc_auc")))
-            cols[1].metric("PR-AUC", shared.fmt(row.get("test_pr_auc")))
+            pr_value = shared.fmt(row.get("test_pr_auc"))
+            pr_ci_low = row.get("test_pr_auc_ci_low")
+            pr_ci_high = row.get("test_pr_auc_ci_high")
+            if pr_ci_low is not None and pr_ci_high is not None:
+                pr_value = (
+                    f"{pr_value} [{shared.fmt(pr_ci_low)}–{shared.fmt(pr_ci_high)}]"
+                )
+            cols[1].metric("PR-AUC (95% CI)", pr_value)
             cols[2].metric("Recall", shared.fmt(row.get("test_recall")))
             cols[3].metric("F1", shared.fmt(row.get("test_f1")))
 

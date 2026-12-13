@@ -25,10 +25,16 @@ tenure_churn = df.loc[df["Churn"] == 1, "tenure"].median()
 tenure_stay = df.loc[df["Churn"] == 0, "tenure"].median()
 
 if best and test:
+    intervals = (metrics.get("confidence_intervals") or {}).get("metrics", {})
+    pr_ci = intervals.get("pr_auc", {})
+    ci_text = ""
+    if pr_ci.get("low") is not None and pr_ci.get("high") is not None:
+        ci_text = f" (95% CI {pr_ci['low']:.3f}–{pr_ci['high']:.3f})"
     st.success(
-        f"✅ **Best model:** {best} — PR-AUC {shared.fmt(test.get('pr_auc'))}, "
-        f"recall {shared.fmt(test.get('recall'))}, F1 {shared.fmt(test.get('f1'))} "
-        f"at threshold {shared.fmt(test.get('threshold'))}."
+        f"✅ **Best model:** {best} — PR-AUC {shared.fmt(test.get('pr_auc'))}"
+        f"{ci_text}, recall {shared.fmt(test.get('recall'))}, "
+        f"F1 {shared.fmt(test.get('f1'))} at the deployed cost-optimal "
+        f"threshold {shared.fmt(test.get('threshold'))}."
     )
 
 st.markdown("## 🔑 Key findings")
@@ -51,7 +57,9 @@ with right:
         **🤖 Model insights:**
         - Selection metric: out-of-fold **PR-AUC**, not accuracy
         - Class weights / `scale_pos_weight` for the imbalanced target
-        - Threshold tuned on out-of-fold predictions, never on the test set
+        - Probabilities calibrated on out-of-fold predictions (Platt scaling)
+        - Deployed threshold chosen for **expected cost**, not F1
+        - PR-AUC bootstrap CIs show the leading models are statistically close
         - Fiber-optic churn: **{internet_rates.get("Fiber optic", float("nan")):.1%}**
         - DSL churn: **{internet_rates.get("DSL", float("nan")):.1%}**
         - No-internet churn: **{internet_rates.get("No", float("nan")):.1%}**
@@ -63,12 +71,15 @@ if cost:
     st.markdown("## 💰 Retention economics (test-set simulation)")
     cols = st.columns(3)
     cols[0].metric("No-model cost", f"${cost['no_model_cost']:,.0f}")
-    cols[1].metric("Cost-optimal threshold", f"{cost['optimal_threshold']:.2f}")
+    cols[1].metric("Deployed threshold", f"{cost['operational_threshold']:.2f}")
     cols[2].metric("Modelled savings", f"${cost['savings_vs_no_model']:,.0f}")
     st.caption(
         f"Assumes a missed churner costs ${cost['assumptions']['cost_false_negative']:,.0f} "
         f"and a retention offer costs ${cost['assumptions']['cost_false_positive']:,.0f}. "
-        "Adjust both in the Results page simulator."
+        f"Test cost at the deployed threshold is "
+        f"${cost['test_cost_at_operational_threshold']:,.0f}; at the F1-optimal "
+        f"threshold it is ${cost['test_cost_at_f1_threshold']:,.0f}. "
+        "Adjust both assumptions in the Results page simulator."
     )
 
 st.markdown("---")
@@ -141,12 +152,17 @@ if not results.empty:
     summary = results.sort_values("test_pr_auc", ascending=False).head(5)[
         ["model", "test_pr_auc", "test_recall", "test_f1", "threshold"]
     ]
-    summary.columns = ["Model", "PR-AUC", "Recall", "F1", "Threshold"]
+    summary.columns = ["Model", "PR-AUC", "Recall", "F1", "F1 threshold"]
     summary.index = ["🥇", "🥈", "🥉", "4", "5"][: len(summary)]
     st.dataframe(summary.round(3), width="stretch")
+    st.caption(
+        "Recall and F1 use each model's F1-optimal out-of-fold threshold for a "
+        "like-for-like comparison. The deployed threshold is cost-optimal."
+    )
 
 st.info(
-    "📌 Ensemble models win on ranking quality, but the business decision is driven "
-    "by the threshold: at the tuned threshold the selected model catches roughly "
-    "three in four churners on the held-out test set."
+    "📌 Ensemble models win on ranking quality, but the business decision is "
+    "driven by the threshold. At the cost-optimal deployed threshold the selected "
+    "model catches nearly all churners, including many low-priority customers; "
+    "the priority cutoff keeps the top tier focused."
 )

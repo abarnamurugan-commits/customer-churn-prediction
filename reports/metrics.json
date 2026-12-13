@@ -1,16 +1,39 @@
 {
   "model_name": "XGBoost",
-  "threshold": 0.5573,
+  "threshold": 0.07,
+  "f1_threshold": 0.3228,
   "selection_metric": "out-of-fold PR-AUC (average precision)",
+  "calibration": {
+    "method": "sigmoid",
+    "fitted_on": "out-of-fold predictions from the training split",
+    "brier_raw_oof": 0.1611,
+    "brier_calibrated_oof": 0.1342,
+    "brier_raw_test": 0.1633,
+    "brier_calibrated_test": 0.1357
+  },
   "test": {
+    "accuracy": 0.5671,
+    "precision": 0.3766,
+    "recall": 0.9626,
+    "f1": 0.5414,
+    "roc_auc": 0.8438,
+    "pr_auc": 0.6616,
+    "brier": 0.1357,
+    "threshold": 0.07,
+    "tn": 439,
+    "fp": 596,
+    "fn": 14,
+    "tp": 360
+  },
+  "test_at_f1_threshold": {
     "accuracy": 0.7608,
     "precision": 0.5354,
     "recall": 0.7487,
     "f1": 0.6243,
     "roc_auc": 0.8438,
     "pr_auc": 0.6616,
-    "brier": 0.1633,
-    "threshold": 0.5573,
+    "brier": 0.1357,
+    "threshold": 0.3228,
     "tn": 792,
     "fp": 243,
     "fn": 94,
@@ -23,8 +46,8 @@
     "f1": 0.6385,
     "roc_auc": 0.8471,
     "pr_auc": 0.6654,
-    "brier": 0.1611,
-    "threshold": 0.5573,
+    "brier": 0.1342,
+    "threshold": 0.3228,
     "tn": 3237,
     "fp": 902,
     "fn": 371,
@@ -50,12 +73,61 @@
       "cost_false_negative": 500.0,
       "cost_false_positive": 50.0
     },
-    "optimal_threshold": 0.17,
-    "minimum_cost": 35900.0,
-    "cost_at_f1_threshold": 59100.0,
+    "operational_threshold": 0.07,
+    "f1_threshold": 0.3227644601747176,
+    "test_cost_at_operational_threshold": 36800.0,
+    "test_cost_at_f1_threshold": 58750.0,
     "no_model_cost": 187000.0,
     "flag_everyone_cost": 51750.0,
-    "savings_vs_no_model": 151100.0
+    "savings_vs_no_model": 150200.0,
+    "oracle_threshold_on_test": 0.1,
+    "oracle_cost_on_test": 36000.0
+  },
+  "confidence_intervals": {
+    "confidence": 0.95,
+    "iterations": 1000,
+    "valid_resamples": 1000,
+    "metrics": {
+      "pr_auc": {
+        "point": 0.6616,
+        "low": 0.6077,
+        "high": 0.7111
+      },
+      "roc_auc": {
+        "point": 0.8438,
+        "low": 0.8209,
+        "high": 0.8657
+      },
+      "recall": {
+        "point": 0.9626,
+        "low": 0.9434,
+        "high": 0.9811
+      },
+      "precision": {
+        "point": 0.3766,
+        "low": 0.3459,
+        "high": 0.4058
+      },
+      "f1": {
+        "point": 0.5414,
+        "low": 0.5075,
+        "high": 0.5714
+      },
+      "brier": {
+        "point": 0.1357,
+        "low": 0.1253,
+        "high": 0.1452
+      }
+    }
+  },
+  "runner_up_comparison": {
+    "compared_with": "Gradient Boosting",
+    "metric": "pr_auc",
+    "observed_difference": 0.0035,
+    "low": -0.0048,
+    "high": 0.0131,
+    "p_value_two_sided": 0.4615,
+    "iterations": 1000
   },
   "dataset": {
     "rows": 7043,
@@ -63,5 +135,5 @@
     "train_rows": 5634,
     "test_rows": 1409
   },
-  "trained_at": "2026-12-13T18:01:37+00:00"
+  "trained_at": "2026-12-13T18:51:00+00:00"
 }

@@ -102,7 +102,17 @@ def test_trained_artifacts_exist() -> None:
     metadata = json.loads(config.METADATA_PATH.read_text(encoding="utf-8"))
     assert metadata["model_name"]
     assert 0 < metadata["threshold"] < 1
+    assert 0 < metadata["f1_threshold"] < 1
     assert metadata["test_metrics"]["pr_auc"] > 0.5
+    assert config.CALIBRATOR_PATH.exists()
+    assert metadata["calibration"]["method"] == "sigmoid"
+    assert (
+        metadata["calibration"]["brier_calibrated_test"]
+        <= metadata["calibration"]["brier_raw_test"]
+    )
+    interval = metadata["confidence_intervals"]["metrics"]["pr_auc"]
+    assert interval["low"] <= interval["high"]
+    assert "operational_threshold" in metadata["cost_analysis"]
 
 
 def test_predict_customer_returns_valid_output() -> None:
@@ -112,6 +122,7 @@ def test_predict_customer_returns_valid_output() -> None:
     assert 0.0 <= result["probability"] <= 1.0
     assert result["risk_band"] in {"Low", "Medium", "High"}
     assert isinstance(result["will_churn"], bool)
+    assert result["calibrated"] is True
 
 
 def test_cost_analysis_prefers_lower_threshold_when_misses_are_costly() -> None:

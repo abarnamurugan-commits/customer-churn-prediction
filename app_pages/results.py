@@ -30,23 +30,29 @@ table = results.sort_values("test_pr_auc", ascending=False)[
     [
         "model",
         "test_pr_auc",
+        "test_pr_auc_ci_low",
+        "test_pr_auc_ci_high",
         "test_roc_auc",
         "test_precision",
         "test_recall",
         "test_f1",
         "test_accuracy",
         "threshold",
+        "cost_optimal_threshold",
     ]
 ].rename(
     columns={
         "model": "Model",
         "test_pr_auc": "PR-AUC",
+        "test_pr_auc_ci_low": "PR-AUC CI low",
+        "test_pr_auc_ci_high": "PR-AUC CI high",
         "test_roc_auc": "ROC-AUC",
         "test_precision": "Precision",
         "test_recall": "Recall",
         "test_f1": "F1",
         "test_accuracy": "Accuracy",
-        "threshold": "Threshold",
+        "threshold": "F1 threshold",
+        "cost_optimal_threshold": "Cost-optimal threshold",
     }
 )
 table.index = range(1, len(table) + 1)
@@ -54,7 +60,11 @@ st.subheader("Model comparison — ranked by PR-AUC")
 st.dataframe(table.round(3), width="stretch")
 st.caption(
     "PR-AUC is threshold-independent and better suited to imbalanced churn data "
-    "than accuracy. Thresholds maximise F1 on out-of-fold predictions."
+    "than accuracy. PR-AUC intervals are 95% percentile bootstrap CIs on the "
+    "test set; overlapping intervals mean the top models are statistically "
+    "indistinguishable. Threshold-dependent columns use each model's "
+    "F1-optimal out-of-fold threshold so the models are compared fairly. The "
+    "deployed threshold is cost-optimal and shown in the simulator."
 )
 
 chart = px.bar(
@@ -138,12 +148,17 @@ with tab_threshold:
         controls = st.columns(3)
         selected = controls[0].selectbox("Model", available, index=default_index)
         row = results.loc[results["model"] == selected].iloc[0]
+        default_threshold = float(row["threshold"])
+        if selected == best:
+            default_threshold = float(metrics.get("threshold", default_threshold))
         threshold = controls[1].slider(
-            "Decision threshold", 0.05, 0.95, float(row["threshold"]), 0.01
+            "Decision threshold", 0.05, 0.95, default_threshold, 0.01
         )
         st.caption(
             "Adjust the threshold to trade missed churners (false negatives) against "
-            "unnecessary offers (false positives)."
+            "unnecessary offers (false positives). For the deployed model the "
+            f"cost-optimal threshold is {float(metrics.get('threshold', default_threshold)):.1%} "
+            f"and the F1-optimal threshold is {float(metrics.get('f1_threshold', row['threshold'])):.1%}."
         )
 
         cost_cols = st.columns(2)
@@ -215,13 +230,44 @@ with tab_diagnostics:
             **Cost assumptions:** missed churner **${cost['assumptions']['cost_false_negative']:,.0f}**,
             retention offer **${cost['assumptions']['cost_false_positive']:,.0f}**.
 
-            - Cost-optimal threshold: **{cost['optimal_threshold']:.2f}**
-            - Cost at that threshold: **${cost['minimum_cost']:,.0f}**
+            - Deployed (OOF cost-optimal) threshold: **{cost['operational_threshold']:.2f}**
+            - Test cost at the deployed threshold: **${cost['test_cost_at_operational_threshold']:,.0f}**
+            - Test cost at the F1-optimal threshold: **${cost['test_cost_at_f1_threshold']:,.0f}**
             - Cost with no model: **${cost['no_model_cost']:,.0f}**
             - Modelled savings: **${cost['savings_vs_no_model']:,.0f}**
+            - Oracle minimum on this test set: **${cost['oracle_cost_on_test']:,.0f}**
+              at threshold {cost['oracle_threshold_on_test']:.2f} (diagnostic only — not
+              an achievable out-of-sample estimate)
             """
         )
+
+    calibration = metrics.get("calibration")
+    if calibration:
+        st.markdown(
+            f"""
+            **Calibration:** {calibration['method']} on out-of-fold training scores.
+            Brier score on the test set improved from
+            **{calibration['brier_raw_test']:.4f}** (raw) to
+            **{calibration['brier_calibrated_test']:.4f}** (calibrated), so the
+            displayed probabilities are honest rather than over-weighted.
+            """
+        )
+
+    intervals = (metrics.get("confidence_intervals") or {}).get("metrics", {})
+    if intervals:
+        st.markdown("**95% bootstrap confidence intervals (selected model):**")
+        ci_rows = {
+            metric: {
+                "point": values["point"],
+                "low": values["low"],
+                "high": values["high"],
+            }
+            for metric, values in intervals.items()
+        }
+        st.dataframe(ci_rows, width="stretch")
     st.info(
-        "The operational threshold is F1-optimal; the cost-optimal threshold is "
-        "usually lower because missing a churner is more expensive than a wasted offer."
+        "The deployed threshold is cost-optimal on out-of-fold predictions; the "
+        "F1-optimal threshold is kept for model comparison. A lower threshold "
+        "usually makes sense because missing a churner costs far more than a "
+        "wasted offer."
     )

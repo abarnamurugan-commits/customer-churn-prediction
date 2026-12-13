@@ -7,7 +7,8 @@ Run from the repository root:
 Outputs
 -------
 models/best_model.joblib      fitted scikit-learn pipeline (preprocessing + model)
-models/metadata.json          threshold, feature lists, metrics, cost, versions
+models/calibrator.joblib      Platt/isotonic probability calibrator
+models/metadata.json          thresholds, calibration, CIs, features, metrics, versions
 reports/model_comparison.csv  CV and held-out metrics for every candidate
 reports/metrics.json          summary used by the Streamlit app
 reports/tuning_results.csv    randomized-search results for tuned candidates
@@ -34,7 +35,7 @@ from sklearn.ensemble import (
     RandomForestClassifier,
 )
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score
+from sklearn.metrics import average_precision_score, brier_score_loss
 from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.neural_network import MLPClassifier
@@ -43,10 +44,15 @@ from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
 from src import config
+from src.calibration import apply_calibration, fit_calibrator
 from src.data import load_dataset, model_features
 from src.evaluate import (
     aggregate_feature_importance,
+    best_cost_threshold,
     best_f1_threshold,
+    bootstrap_confidence_intervals,
+    bootstrap_paired_difference,
+    bootstrap_rank_intervals,
     cost_analysis,
     default_figures_dir,
     metrics_at_threshold,
@@ -171,6 +177,7 @@ def main() -> None:
     print("\nCross-validating candidates (out-of-fold probabilities)...")
     oof_probabilities: dict[str, np.ndarray] = {}
     thresholds: dict[str, float] = {}
+    cost_thresholds: dict[str, float] = {}
     cv_rows: dict[str, dict] = {}
     for name, estimator in models.items():
         pipeline = build_pipeline(estimator, numeric_features, categorical_features)
@@ -180,6 +187,12 @@ def main() -> None:
         oof_probabilities[name] = oof
         threshold = best_f1_threshold(y_train, oof)
         thresholds[name] = threshold
+        cost_thresholds[name] = best_cost_threshold(
+            y_train,
+            oof,
+            config.COST_FALSE_NEGATIVE,
+            config.COST_FALSE_POSITIVE,
+        )
         cv_metrics = metrics_at_threshold(y_train, oof, threshold)
         cv_metrics["pr_auc_unthresholded"] = round(
             float(average_precision_score(y_train, oof)), 4
@@ -193,12 +206,44 @@ def main() -> None:
 
     # Model selection uses the threshold-independent OOF PR-AUC.
     best_name = max(cv_rows, key=lambda name: cv_rows[name]["pr_auc"])
-    best_threshold = thresholds[best_name]
     print(f"\nSelected model (highest OOF PR-AUC): {best_name}")
+
+    # --- Calibrate the selected model on out-of-fold scores ---------------
+    print(
+        f"\nFitting {config.CALIBRATION_METHOD} calibration on out-of-fold "
+        "training predictions (test set untouched)..."
+    )
+    best_oof_raw = oof_probabilities[best_name]
+    calibrator = fit_calibrator(
+        y_train, best_oof_raw, method=config.CALIBRATION_METHOD
+    )
+    best_oof_calibrated = apply_calibration(best_oof_raw, calibrator)
+    f1_threshold = best_f1_threshold(y_train, best_oof_calibrated)
+    operational_threshold = best_cost_threshold(
+        y_train,
+        best_oof_calibrated,
+        config.COST_FALSE_NEGATIVE,
+        config.COST_FALSE_POSITIVE,
+    )
+    cv_rows[best_name] = metrics_at_threshold(
+        y_train, best_oof_calibrated, f1_threshold
+    )
+    cv_rows[best_name]["pr_auc_unthresholded"] = round(
+        float(average_precision_score(y_train, best_oof_calibrated)), 4
+    )
+    print(
+        f"  F1-optimal threshold={f1_threshold:.3f} | "
+        f"cost-optimal (deployed) threshold={operational_threshold:.3f}"
+    )
+    print(
+        f"  Brier: raw OOF={brier_score_loss(y_train, best_oof_raw):.4f} -> "
+        f"calibrated OOF={brier_score_loss(y_train, best_oof_calibrated):.4f}"
+    )
 
     print("\nFitting all candidates on the full training set...")
     fitted: dict[str, object] = {}
     test_probabilities: dict[str, np.ndarray] = {}
+    best_test_raw: np.ndarray | None = None
     rows = []
     for name, estimator in models.items():
         pipeline = build_pipeline(
@@ -208,7 +253,28 @@ def main() -> None:
         fitted[name] = pipeline
         probabilities = pipeline.predict_proba(X_test)[:, 1]
         test_probabilities[name] = probabilities
-        test_metrics = metrics_at_threshold(y_test, probabilities, thresholds[name])
+
+        if name == best_name:
+            best_test_raw = probabilities
+            scoring_probability = apply_calibration(probabilities, calibrator)
+            # Comparison metrics use each model's F1-optimal threshold so the
+            # table compares models, not deployment policies. The deployed
+            # cost-optimal threshold is reported separately below.
+            scoring_threshold = f1_threshold
+        else:
+            scoring_probability = probabilities
+            scoring_threshold = thresholds[name]
+
+        test_metrics = metrics_at_threshold(
+            y_test, scoring_probability, scoring_threshold
+        )
+        rank_ci = bootstrap_rank_intervals(
+            y_test,
+            scoring_probability,
+            iterations=config.BOOTSTRAP_ITERATIONS,
+            confidence=config.BOOTSTRAP_CONFIDENCE,
+            random_state=config.RANDOM_STATE,
+        )
         rows.append(
             {
                 "model": name,
@@ -217,13 +283,24 @@ def main() -> None:
                 "cv_precision": cv_rows[name]["precision"],
                 "cv_recall": cv_rows[name]["recall"],
                 "cv_f1": cv_rows[name]["f1"],
-                "threshold": round(thresholds[name], 4),
+                "threshold": round(scoring_threshold, 4),
+                "cost_optimal_threshold": round(
+                    operational_threshold
+                    if name == best_name
+                    else cost_thresholds[name],
+                    4,
+                ),
                 "test_accuracy": test_metrics["accuracy"],
                 "test_precision": test_metrics["precision"],
                 "test_recall": test_metrics["recall"],
                 "test_f1": test_metrics["f1"],
                 "test_roc_auc": test_metrics["roc_auc"],
                 "test_pr_auc": test_metrics["pr_auc"],
+                "test_pr_auc_ci_low": rank_ci.get("pr_auc", (None, None))[0],
+                "test_pr_auc_ci_high": rank_ci.get("pr_auc", (None, None))[1],
+                "test_roc_auc_ci_low": rank_ci.get("roc_auc", (None, None))[0],
+                "test_roc_auc_ci_high": rank_ci.get("roc_auc", (None, None))[1],
+                "calibrated": name == best_name,
             }
         )
         print(
@@ -232,9 +309,17 @@ def main() -> None:
             f"ROC-AUC={test_metrics['roc_auc']:.4f}"
         )
 
+    assert best_test_raw is not None
+    best_test_prob = apply_calibration(best_test_raw, calibrator)
+
     predictions = pd.DataFrame({"y_true": y_test.to_numpy()})
     for name, probability in test_probabilities.items():
-        predictions[name] = np.round(probability, 6)
+        column = (
+            apply_calibration(probability, calibrator)
+            if name == best_name
+            else probability
+        )
+        predictions[name] = np.round(column, 6)
     predictions.to_csv(config.TEST_PREDICTIONS_PATH, index=False)
     print(f"Saved test predictions to {config.TEST_PREDICTIONS_PATH}")
 
@@ -245,9 +330,45 @@ def main() -> None:
     print(f"\nSaved comparison table to {config.COMPARISON_PATH}")
 
     best_model = fitted[best_name]
-    best_test_prob = test_probabilities[best_name]
-    best_test_metrics = metrics_at_threshold(y_test, best_test_prob, best_threshold)
-    best_test_pred = (best_test_prob >= best_threshold).astype(int)
+    best_test_metrics = metrics_at_threshold(
+        y_test, best_test_prob, operational_threshold
+    )
+    best_f1_metrics = metrics_at_threshold(y_test, best_test_prob, f1_threshold)
+    best_test_pred = (best_test_prob >= operational_threshold).astype(int)
+
+    # --- Bootstrap confidence intervals (test set) ------------------------
+    print("\nBootstrapping test-set confidence intervals...")
+    test_ci = bootstrap_confidence_intervals(
+        y_test,
+        best_test_prob,
+        operational_threshold,
+        iterations=config.BOOTSTRAP_ITERATIONS,
+        confidence=config.BOOTSTRAP_CONFIDENCE,
+        random_state=config.RANDOM_STATE,
+    )
+
+    # --- Paired comparison with the runner-up -----------------------------
+    runner_up = str(results.iloc[1]["model"]) if len(results) > 1 else None
+    significance = None
+    if runner_up is not None:
+        significance = {
+            "compared_with": runner_up,
+            **bootstrap_paired_difference(
+                y_test,
+                best_test_prob,
+                test_probabilities[runner_up],
+                metric="pr_auc",
+                iterations=config.BOOTSTRAP_ITERATIONS,
+                confidence=config.BOOTSTRAP_CONFIDENCE,
+                random_state=config.RANDOM_STATE,
+            ),
+        }
+        print(
+            f"  vs {runner_up}: PR-AUC difference "
+            f"{significance['observed_difference']:+.4f} "
+            f"(95% CI {significance['low']:+.4f} to {significance['high']:+.4f}, "
+            f"p={significance['p_value_two_sided']:.3f})"
+        )
 
     # --- Cost analysis (test set) ----------------------------------------
     cost_curve = cost_analysis(
@@ -257,10 +378,13 @@ def main() -> None:
         config.COST_FALSE_POSITIVE,
     )
     cost_curve.to_csv(config.REPORTS_DIR / "cost_analysis.csv", index=False)
-    cost_best = cost_curve.loc[cost_curve["cost"].idxmin()]
-    cost_at_f1 = cost_curve.iloc[
-        (cost_curve["threshold"] - best_threshold).abs().argmin()
+    cost_at_operational = cost_curve.iloc[
+        (cost_curve["threshold"] - operational_threshold).abs().argmin()
     ]
+    cost_at_f1 = cost_curve.iloc[
+        (cost_curve["threshold"] - f1_threshold).abs().argmin()
+    ]
+    cost_oracle = cost_curve.loc[cost_curve["cost"].idxmin()]
     no_model_cost = config.COST_FALSE_NEGATIVE * int(y_test.sum())
     full_recall_cost = config.COST_FALSE_POSITIVE * int((y_test == 0).sum())
     cost_summary = {
@@ -268,23 +392,40 @@ def main() -> None:
             "cost_false_negative": config.COST_FALSE_NEGATIVE,
             "cost_false_positive": config.COST_FALSE_POSITIVE,
         },
-        "optimal_threshold": float(cost_best["threshold"]),
-        "minimum_cost": float(cost_best["cost"]),
-        "cost_at_f1_threshold": float(cost_at_f1["cost"]),
+        "operational_threshold": float(operational_threshold),
+        "f1_threshold": float(f1_threshold),
+        "test_cost_at_operational_threshold": float(cost_at_operational["cost"]),
+        "test_cost_at_f1_threshold": float(cost_at_f1["cost"]),
         "no_model_cost": float(no_model_cost),
         "flag_everyone_cost": float(full_recall_cost),
-        "savings_vs_no_model": float(no_model_cost - cost_best["cost"]),
+        "savings_vs_no_model": float(no_model_cost - cost_at_operational["cost"]),
+        "oracle_threshold_on_test": float(cost_oracle["threshold"]),
+        "oracle_cost_on_test": float(cost_oracle["cost"]),
     }
     save_cost_curve(
         cost_curve,
         figures / "cost_threshold_curve.png",
-        f1_threshold=best_threshold,
+        f1_threshold=f1_threshold,
+        operational_threshold=operational_threshold,
     )
     save_calibration_curve(
         y_test,
         best_test_prob,
         figures / "calibration_curve.png",
     )
+
+    calibration_summary = {
+        "method": config.CALIBRATION_METHOD,
+        "fitted_on": "out-of-fold predictions from the training split",
+        "brier_raw_oof": round(float(brier_score_loss(y_train, best_oof_raw)), 4),
+        "brier_calibrated_oof": round(
+            float(brier_score_loss(y_train, best_oof_calibrated)), 4
+        ),
+        "brier_raw_test": round(float(brier_score_loss(y_test, best_test_raw)), 4),
+        "brier_calibrated_test": round(
+            float(brier_score_loss(y_test, best_test_prob)), 4
+        ),
+    }
 
     # --- Global feature importance ---------------------------------------
     classifier = best_model.named_steps["classifier"]
@@ -308,22 +449,33 @@ def main() -> None:
         float(average_precision_score(y_test, baseline_prob)), 4
     )
 
-    # --- Persist model ----------------------------------------------------
+    # --- Persist model and calibrator -------------------------------------
     joblib.dump(best_model, config.MODEL_PATH, compress=3)
     print(f"Saved model to {config.MODEL_PATH}")
+    joblib.dump(calibrator, config.CALIBRATOR_PATH, compress=3)
+    print(f"Saved probability calibrator to {config.CALIBRATOR_PATH}")
 
     metadata = {
         "model_name": best_name,
-        "threshold": round(float(best_threshold), 4),
+        "threshold": round(float(operational_threshold), 4),
+        "f1_threshold": round(float(f1_threshold), 4),
+        "threshold_policy": (
+            "deployed threshold is cost-optimal on out-of-fold predictions; "
+            "F1-optimal threshold kept for reporting"
+        ),
         "selection_metric": "out-of-fold PR-AUC (average precision)",
+        "calibration": calibration_summary,
         "features": features,
         "numeric_features": numeric_features,
         "categorical_features": categorical_features,
         "target": config.TARGET,
         "test_metrics": best_test_metrics,
+        "test_metrics_at_f1_threshold": best_f1_metrics,
         "cv_metrics": cv_rows[best_name],
         "baseline_test_metrics": baseline_metrics,
         "cost_analysis": cost_summary,
+        "confidence_intervals": test_ci,
+        "runner_up_comparison": significance,
         "feature_importance": (
             feature_importance.head(10).round(4).to_dict()
             if feature_importance is not None
@@ -346,6 +498,7 @@ def main() -> None:
             "random_state": config.RANDOM_STATE,
             "test_size": config.TEST_SIZE,
             "cv_folds": config.N_SPLITS,
+            "calibration_method": config.CALIBRATION_METHOD,
             "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "class_balance": {"negative": negative, "positive": positive},
             "scale_pos_weight": round(float(scale_pos_weight), 4),
@@ -363,11 +516,16 @@ def main() -> None:
     metrics_summary = {
         "model_name": best_name,
         "threshold": metadata["threshold"],
+        "f1_threshold": metadata["f1_threshold"],
         "selection_metric": metadata["selection_metric"],
+        "calibration": calibration_summary,
         "test": best_test_metrics,
+        "test_at_f1_threshold": best_f1_metrics,
         "cv": cv_rows[best_name],
         "baseline_test": baseline_metrics,
         "cost_analysis": cost_summary,
+        "confidence_intervals": test_ci,
+        "runner_up_comparison": significance,
         "dataset": metadata["dataset"],
         "trained_at": metadata["training"]["trained_at"],
     }
@@ -392,7 +550,7 @@ def main() -> None:
         figures / "confusion_matrix_best_model.png",
         title=f"{best_name} — confusion matrix (test set)",
         subtitle=(
-            f"threshold={best_threshold:.3f} | "
+            f"deployed threshold={operational_threshold:.3f} | "
             f"recall={best_test_metrics['recall']:.3f} | "
             f"precision={best_test_metrics['precision']:.3f}"
         ),
@@ -407,6 +565,8 @@ def main() -> None:
                 "model",
                 "cv_pr_auc",
                 "test_pr_auc",
+                "test_pr_auc_ci_low",
+                "test_pr_auc_ci_high",
                 "test_roc_auc",
                 "test_precision",
                 "test_recall",
@@ -418,16 +578,23 @@ def main() -> None:
     print(f"\nBest model: {best_name}")
     print(
         f"  test: PR-AUC={best_test_metrics['pr_auc']:.4f} "
+        f"(95% CI {test_ci['metrics']['pr_auc']['low']:.4f}-"
+        f"{test_ci['metrics']['pr_auc']['high']:.4f}) "
         f"ROC-AUC={best_test_metrics['roc_auc']:.4f} "
         f"F1={best_test_metrics['f1']:.4f} "
         f"recall={best_test_metrics['recall']:.4f} "
         f"precision={best_test_metrics['precision']:.4f} "
-        f"@ threshold={best_threshold:.3f}"
+        f"@ deployed threshold={operational_threshold:.3f}"
     )
     print(
-        f"  cost: optimal threshold={cost_summary['optimal_threshold']:.2f} "
-        f"cost=${cost_summary['minimum_cost']:,.0f} "
-        f"(no model ${cost_summary['no_model_cost']:,.0f})"
+        f"  calibrated Brier: test {calibration_summary['brier_raw_test']:.4f} -> "
+        f"{calibration_summary['brier_calibrated_test']:.4f}"
+    )
+    print(
+        f"  cost: deployed threshold={cost_summary['operational_threshold']:.2f} "
+        f"cost=${cost_summary['test_cost_at_operational_threshold']:,.0f} "
+        f"(F1 threshold ${cost_summary['test_cost_at_f1_threshold']:,.0f}, "
+        f"no model ${cost_summary['no_model_cost']:,.0f})"
     )
     print("\nTraining complete.")
 
