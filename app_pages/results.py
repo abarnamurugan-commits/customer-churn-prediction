@@ -217,7 +217,12 @@ with tab_diagnostics:
 
     cost = metrics.get("cost_analysis")
     if cost:
-        lines = []
+        lines = [
+            "**Cost assumptions:** "
+            f"missed churner **${cost['assumptions']['cost_false_negative']:,.0f}**, "
+            f"retention offer **${cost['assumptions']['cost_false_positive']:,.0f}**.",
+            "",
+        ]
         if "operational_threshold" in cost:
             lines.append(
                 f"- Deployed (OOF cost-optimal) threshold: "
@@ -246,13 +251,7 @@ with tab_diagnostics:
                 f"{cost['oracle_threshold_on_test']:.2f} (diagnostic only — not "
                 "an achievable out-of-sample estimate)"
             )
-        st.markdown(
-            f"""
-            **Cost assumptions:** missed churner **${cost['assumptions']['cost_false_negative']:,.0f}**,
-            retention offer **${cost['assumptions']['cost_false_positive']:,.0f}**.
-
-            """ + "\n".join(lines)
-        )
+        st.markdown("\n".join(lines))
 
     calibration = metrics.get("calibration")
     if calibration:
