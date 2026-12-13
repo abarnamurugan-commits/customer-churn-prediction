@@ -26,34 +26,26 @@ if results.empty:
     st.code("python -m src.train", language="bash")
     st.stop()
 
-table = results.sort_values("test_pr_auc", ascending=False)[
-    [
-        "model",
-        "test_pr_auc",
-        "test_pr_auc_ci_low",
-        "test_pr_auc_ci_high",
-        "test_roc_auc",
-        "test_precision",
-        "test_recall",
-        "test_f1",
-        "test_accuracy",
-        "threshold",
-        "cost_optimal_threshold",
-    ]
-].rename(
-    columns={
-        "model": "Model",
-        "test_pr_auc": "PR-AUC",
-        "test_pr_auc_ci_low": "PR-AUC CI low",
-        "test_pr_auc_ci_high": "PR-AUC CI high",
-        "test_roc_auc": "ROC-AUC",
-        "test_precision": "Precision",
-        "test_recall": "Recall",
-        "test_f1": "F1",
-        "test_accuracy": "Accuracy",
-        "threshold": "F1 threshold",
-        "cost_optimal_threshold": "Cost-optimal threshold",
-    }
+DETAIL_COLUMNS = {
+    "model": "Model",
+    "test_pr_auc": "PR-AUC",
+    "test_pr_auc_ci_low": "PR-AUC CI low",
+    "test_pr_auc_ci_high": "PR-AUC CI high",
+    "test_roc_auc": "ROC-AUC",
+    "test_precision": "Precision",
+    "test_recall": "Recall",
+    "test_f1": "F1",
+    "test_accuracy": "Accuracy",
+    "threshold": "F1 threshold",
+    "cost_optimal_threshold": "Cost-optimal threshold",
+}
+# Tolerate an older comparison file (e.g. a stale deploy cache) by showing
+# whichever columns are actually present.
+available_columns = [
+    column for column in DETAIL_COLUMNS if column in results.columns
+]
+table = results.sort_values("test_pr_auc", ascending=False)[available_columns].rename(
+    columns=DETAIL_COLUMNS
 )
 table.index = range(1, len(table) + 1)
 st.subheader("Model comparison — ranked by PR-AUC")
@@ -225,20 +217,41 @@ with tab_diagnostics:
 
     cost = metrics.get("cost_analysis")
     if cost:
+        lines = []
+        if "operational_threshold" in cost:
+            lines.append(
+                f"- Deployed (OOF cost-optimal) threshold: "
+                f"**{cost['operational_threshold']:.2f}**"
+            )
+        if "test_cost_at_operational_threshold" in cost:
+            lines.append(
+                f"- Test cost at the deployed threshold: "
+                f"**${cost['test_cost_at_operational_threshold']:,.0f}**"
+            )
+        if "test_cost_at_f1_threshold" in cost:
+            lines.append(
+                f"- Test cost at the F1-optimal threshold: "
+                f"**${cost['test_cost_at_f1_threshold']:,.0f}**"
+            )
+        if "no_model_cost" in cost:
+            lines.append(f"- Cost with no model: **${cost['no_model_cost']:,.0f}**")
+        if "savings_vs_no_model" in cost:
+            lines.append(
+                f"- Modelled savings: **${cost['savings_vs_no_model']:,.0f}**"
+            )
+        if "oracle_cost_on_test" in cost:
+            lines.append(
+                f"- Oracle minimum on this test set: "
+                f"**${cost['oracle_cost_on_test']:,.0f}** at threshold "
+                f"{cost['oracle_threshold_on_test']:.2f} (diagnostic only — not "
+                "an achievable out-of-sample estimate)"
+            )
         st.markdown(
             f"""
             **Cost assumptions:** missed churner **${cost['assumptions']['cost_false_negative']:,.0f}**,
             retention offer **${cost['assumptions']['cost_false_positive']:,.0f}**.
 
-            - Deployed (OOF cost-optimal) threshold: **{cost['operational_threshold']:.2f}**
-            - Test cost at the deployed threshold: **${cost['test_cost_at_operational_threshold']:,.0f}**
-            - Test cost at the F1-optimal threshold: **${cost['test_cost_at_f1_threshold']:,.0f}**
-            - Cost with no model: **${cost['no_model_cost']:,.0f}**
-            - Modelled savings: **${cost['savings_vs_no_model']:,.0f}**
-            - Oracle minimum on this test set: **${cost['oracle_cost_on_test']:,.0f}**
-              at threshold {cost['oracle_threshold_on_test']:.2f} (diagnostic only — not
-              an achievable out-of-sample estimate)
-            """
+            """ + "\n".join(lines)
         )
 
     calibration = metrics.get("calibration")
