@@ -219,8 +219,8 @@ with tab_diagnostics:
     if cost:
         lines = [
             "**Cost assumptions:** "
-            f"missed churner **${cost['assumptions']['cost_false_negative']:,.0f}**, "
-            f"retention offer **${cost['assumptions']['cost_false_positive']:,.0f}**.",
+            f"missed churner **\\${cost['assumptions']['cost_false_negative']:,.0f}**, "
+            f"retention offer **\\${cost['assumptions']['cost_false_positive']:,.0f}**.",
             "",
         ]
         if "operational_threshold" in cost:
@@ -231,23 +231,23 @@ with tab_diagnostics:
         if "test_cost_at_operational_threshold" in cost:
             lines.append(
                 f"- Test cost at the deployed threshold: "
-                f"**${cost['test_cost_at_operational_threshold']:,.0f}**"
+                f"**\\${cost['test_cost_at_operational_threshold']:,.0f}**"
             )
         if "test_cost_at_f1_threshold" in cost:
             lines.append(
                 f"- Test cost at the F1-optimal threshold: "
-                f"**${cost['test_cost_at_f1_threshold']:,.0f}**"
+                f"**\\${cost['test_cost_at_f1_threshold']:,.0f}**"
             )
         if "no_model_cost" in cost:
-            lines.append(f"- Cost with no model: **${cost['no_model_cost']:,.0f}**")
+            lines.append(f"- Cost with no model: **\\${cost['no_model_cost']:,.0f}**")
         if "savings_vs_no_model" in cost:
             lines.append(
-                f"- Modelled savings: **${cost['savings_vs_no_model']:,.0f}**"
+                f"- Modelled savings: **\\${cost['savings_vs_no_model']:,.0f}**"
             )
         if "oracle_cost_on_test" in cost:
             lines.append(
                 f"- Oracle minimum on this test set: "
-                f"**${cost['oracle_cost_on_test']:,.0f}** at threshold "
+                f"**\\${cost['oracle_cost_on_test']:,.0f}** at threshold "
                 f"{cost['oracle_threshold_on_test']:.2f} (diagnostic only — not "
                 "an achievable out-of-sample estimate)"
             )

@@ -104,7 +104,7 @@ honest out-of-sample estimates. Full metrics and plots are in `reports/`.
 ## Retention economics
 
 `reports/metrics.json` also contains a cost simulation using an illustrative
-**$500 cost per missed churner** and **$50 per retention offer**:
+**\$500 cost per missed churner** and **\$50 per retention offer**:
 
 | Strategy | Expected cost (test set) |
 |---|---|
@@ -118,7 +118,7 @@ The deployed threshold is chosen on **out-of-fold** predictions, not the test
 set. With a 10:1 false-negative/false-positive cost ratio, the optimal
 probability cutoff is near 9% (theoretical value
 `$50 / ($500 + $50) = 0.091`); the fitted value of 0.070 is close and yields
-$36,800 on the test set, within $800 of the oracle. The Results page lets you
+\$36,800 on the test set, within \$800 of the oracle. The Results page lets you
 change both costs interactively.
 
 Because the deployed threshold is low, the app separates **action** from

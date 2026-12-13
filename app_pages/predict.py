@@ -203,8 +203,8 @@ with st.expander("How probabilities, thresholds and risk tiers are defined"):
 
         **Offer threshold ({threshold:.1%}).** Chosen on out-of-fold calibrated
         predictions to minimise expected cost, assuming a missed churner costs
-        ${shared.cfg.COST_FALSE_NEGATIVE:,.0f} and a retention offer costs
-        ${shared.cfg.COST_FALSE_POSITIVE:,.0f}. The held-out test set was not
+        \\${shared.cfg.COST_FALSE_NEGATIVE:,.0f} and a retention offer costs
+        \\${shared.cfg.COST_FALSE_POSITIVE:,.0f}. The held-out test set was not
         used to choose it.
 
         **Priority cutoff ({f1_threshold:.1%}).** The threshold that maximises

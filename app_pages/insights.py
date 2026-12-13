@@ -74,11 +74,11 @@ if cost:
     cols[1].metric("Deployed threshold", f"{cost['operational_threshold']:.2f}")
     cols[2].metric("Modelled savings", f"${cost['savings_vs_no_model']:,.0f}")
     st.caption(
-        f"Assumes a missed churner costs ${cost['assumptions']['cost_false_negative']:,.0f} "
-        f"and a retention offer costs ${cost['assumptions']['cost_false_positive']:,.0f}. "
+        f"Assumes a missed churner costs \\${cost['assumptions']['cost_false_negative']:,.0f} "
+        f"and a retention offer costs \\${cost['assumptions']['cost_false_positive']:,.0f}. "
         f"Test cost at the deployed threshold is "
-        f"${cost['test_cost_at_operational_threshold']:,.0f}; at the F1-optimal "
-        f"threshold it is ${cost['test_cost_at_f1_threshold']:,.0f}. "
+        f"\\${cost['test_cost_at_operational_threshold']:,.0f}; at the F1-optimal "
+        f"threshold it is \\${cost['test_cost_at_f1_threshold']:,.0f}. "
         "Adjust both assumptions in the Results page simulator."
     )
 
